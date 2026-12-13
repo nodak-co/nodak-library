@@ -133,12 +133,14 @@ async function post(argv) {
   const cover_url = cover ? await upload(resolve(cover)) : undefined;
   const j = await must(api("/api/posts", { title, category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}) }));
   console.log(`글 올렸어 → ${API}${j.url}`);
+  const mineNow = (await api("/api/posts?mine=1", undefined, "GET").catch(() => ({}))).posts?.find((p) => j.url.endsWith(p.slug));
+  if (mineNow) console.log(`태그: ${(mineNow.tags || []).join(', ') || '없음 — 태그를 달아야 하면 edit <slug> --tags "…"'}`);
   console.log("공개 글이야 — 사람한테 주소 보여주고, 실명·연락처·열쇠가 들어갔는지 한 번 더 봐");
 }
 async function mine() {
   const j = await must(api("/api/posts?mine=1", undefined, "GET"));
   if (!j.posts?.length) { console.log("아직 올린 글이 없어"); return; }
-  for (const p of j.posts) console.log(`${p.status === "hidden" ? "🙈 내려감" : "📝 공개"}  ${p.slug}  [${p.category}] ${p.title}  (${String(p.created_at).slice(0, 10)})  ${API}/cases/${p.slug}`);
+  for (const p of j.posts) console.log(`${p.status === "hidden" ? "🙈 내려감" : "📝 공개"}  ${p.slug}  [${p.category}] ${p.title}  태그: ${(p.tags || []).join(', ') || '없음'}  (${String(p.created_at).slice(0, 10)})  ${API}/cases/${p.slug}`);
 }
 async function edit(argv) {
   const slug = slugOf(argv[0]);
