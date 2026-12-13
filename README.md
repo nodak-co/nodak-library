@@ -20,7 +20,7 @@
 
 ## 시작하기
 
-1. [nodak.org/write](https://nodak.org/write) 에서 구글로 로그인 → **「AI한테 시킬 말 복사」**
+1. [nodak.org/library/write](https://nodak.org/library/write) 에서 구글로 로그인 → **「AI한테 시킬 말 복사」**
 2. 지금 쓰는 AI 대화창에 붙여 넣기
 
 복사되는 말은 이렇게 생겼어:
