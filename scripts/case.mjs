@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// nodak-write-case — 노닥 사례 게시판(nodak.org/cases)에 사례글 올리기·고치기·내리기. Node 18+ 만 있으면 된다 (설치할 것 없음)
+// nodak-library — 노닥 사례 게시판(nodak.org/library)에 사례글 올리기·고치기·내리기. Node 18+ 만 있으면 된다 (설치할 것 없음)
 //
 //   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/write 「AI한테 시킬 말 복사」에 든 15분짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
 //   node case.mjs whoami                          → 열쇠가 누구 건지 (글쓴이 이름)
