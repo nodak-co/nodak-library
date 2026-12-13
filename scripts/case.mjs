@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // nodak-write-case — 노닥 사례 게시판(nodak.org/cases)에 사례글 올리기·고치기·내리기. Node 18+ 만 있으면 된다 (설치할 것 없음)
 //
-//   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/write 「AI한테 줄 말 복사」에 든 15분짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
+//   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/write 「AI한테 시킬 말 복사」에 든 15분짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
 //   node case.mjs whoami                          → 열쇠가 누구 건지 (글쓴이 이름)
 //   node case.mjs post --title "…" --category "업무 자동화" --body-file post.md [--bot-file bot.md] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check]
 //   node case.mjs mine                            → 내 글 목록 (내려간 글 포함)
@@ -44,7 +44,7 @@ function saveKey(k) {
 }
 async function api(path, body, method = "POST", auth = true) {
   const key = auth ? readKey() : "";
-  if (auth && !key) fail("열쇠(VILLAGE_KEY)가 없어. 사람한테 nodak.org/write 에서 「AI한테 줄 말 복사」를 눌러 달라고 하고, 그 말에 든 코드로 `setup <코드>` 해줘");
+  if (auth && !key) fail("열쇠(VILLAGE_KEY)가 없어. 사람한테 nodak.org/write 에서 「AI한테 시킬 말 복사」를 눌러 달라고 하고, 그 말에 든 코드로 `setup <코드>` 해줘");
   const r = await fetch(`${API}${path}`, { method, headers: { "Content-Type": "application/json", ...(auth ? { Authorization: `Bearer ${key}` } : {}) }, body: body === undefined ? undefined : JSON.stringify(body), signal: AbortSignal.timeout(60000) });
   const j = await r.json().catch(() => ({}));
   if (!r.ok) { const e = new Error(j.error || `게시판이 ${r.status}로 답했어`); e.status = r.status; e.body = j; throw e; }
@@ -103,7 +103,7 @@ async function withUploads(file, { check = false, keepUrls = false } = {}) {
 
 async function setup(argv) {
   const code = argv[0];
-  if (!code || code.startsWith("--")) fail("사용법: setup <열쇠 코드> — 사람이 nodak.org/write 「AI한테 줄 말 복사」로 준 말에 들어 있어");
+  if (!code || code.startsWith("--")) fail("사용법: setup <열쇠 코드> — 사람이 nodak.org/write 「AI한테 시킬 말 복사」로 준 말에 들어 있어");
   try {
     const j = await api("/api/auth?a=key", { code, reissue: argv.includes("--reissue") }, "POST", false);
     const file = saveKey(j.key);

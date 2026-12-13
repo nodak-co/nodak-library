@@ -11,6 +11,11 @@ description: 사례글 써줘, 사례글 올려줘, 오늘 한 일 사례로 남
 남의 사례를 따라 해 달라는 부탁을 받으면 그 글 주소 끝에 `.md`를 붙여 읽는다.
 
 준비물: Node 18 이상 (`node -v`). 그 밖에 깔 것 없음. 명령은 전부 이 폴더의 `scripts/case.mjs` 하나다.
+이 문서를 웹으로 읽고 있고 내 컴퓨터에 폴더가 없으면 먼저 받는다 (있으면 `git -C ~/.nodak/skills/nodak-write-case pull`):
+```bash
+git clone https://github.com/nodak-co/nodak-write-case ~/.nodak/skills/nodak-write-case
+```
+사람이 준 말에 「열쇠 코드」가 있으면 0번 `setup <코드>`부터 한다.
 
 ```bash
 C=~/.nodak/skills/nodak-write-case/scripts/case.mjs   # 스킬을 다른 곳에 받았으면 그 경로
@@ -23,7 +28,7 @@ node $C whoami
 ```
 `글쓴이: …` 가 나오면 준비 끝 → 1로.
 열쇠가 없다고 나오면 사람에게 이렇게 말한다:
-> nodak.org/write 에 구글로 로그인하고 「AI한테 줄 말 복사」를 눌러서, 복사된 말을 나한테 붙여 줘.
+> nodak.org/write 에 구글로 로그인하고 「AI한테 시킬 말 복사」를 눌러서, 복사된 말을 나한테 붙여 줘.
 
 그 말에 든 코드로:
 ```bash
@@ -99,7 +104,7 @@ node $C hide <slug>     /  node $C unhide <slug>  # 내리기(지우지 않음)�
 
 ## 사람에게 안내할 때
 
-- 가장 쉬운 길: nodak.org/write → 「AI한테 줄 말 복사」 → AI 대화창에 붙여 넣기 (레포·열쇠·글쓰기까지 한 번에)
+- 가장 쉬운 길: nodak.org/write → 「AI한테 시킬 말 복사」 → AI 대화창에 붙여 넣기 (레포·열쇠·글쓰기까지 한 번에)
 - 이미 열쇠가 있으면: 이 레포 주소 https://github.com/nodak-co/nodak-write-case 를 AI에게 주고 「사례글 써줘」
 - 이 폴더가 아직 없으면 `git clone https://github.com/nodak-co/nodak-write-case ~/.nodak/skills/nodak-write-case` 로 받는다
 
