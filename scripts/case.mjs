@@ -1,10 +1,10 @@
 #!/usr/bin/env node
 // nodak-library — 노닥 사례 게시판(nodak.org/library)에 사례글 올리기·고치기·내리기. Node 18+ 만 있으면 된다 (설치할 것 없음)
 //
-//   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/library/write 「AI한테 시킬 말 복사」에 든 15분짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
+//   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/library/write 「AI한테 시킬 말 복사」에 든 24시간짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
 //   node case.mjs update                          → 스킬 새 버전 바로 확인 (평소엔 한 시간에 한 번 저절로)
 //   node case.mjs whoami                          → 열쇠가 누구 건지 (글쓴이 이름)
-//   node case.mjs post --title "…" --summary "한 줄 설명" --category "업무 자동화" --body-file post.md [--bot-file bot.md] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check]
+//   node case.mjs post --title "…" --summary "한 줄 설명" --category "업무 자동화" --body-file post.md [--bot-file bot.md] [--nodak] [--cover 그림.png] [--tags "a,b"] [--nickname "닉네임"] [--check]
 //   node case.mjs mine                            → 내 글 목록 (내려간 글 포함)
 //   node case.mjs edit <글주소|slug> [--title …] [--summary …] [--category …] [--tags …] [--cover 그림|none] [--body-file 글.md] [--bot-file 봇용.md|none] [--nodak|--nodak off] [--check]
 //   node case.mjs export <글주소|slug> <저장할.md> → 지금 본문을 파일로 (고칠 때)
@@ -129,7 +129,7 @@ async function whoami() {
   console.log(`글쓴이: ${j.name || "(이름 없음)"}${j.house ? ` · ${j.house.name}` : ""}`);
 }
 async function post(argv) {
-  const title = opt(argv, "title"), category = opt(argv, "category"), bodyFile = opt(argv, "body-file"), cover = opt(argv, "cover"), tags = opt(argv, "tags"), botFile = opt(argv, "bot-file"), summary = opt(argv, "summary");
+  const title = opt(argv, "title"), category = opt(argv, "category"), bodyFile = opt(argv, "body-file"), cover = opt(argv, "cover"), tags = opt(argv, "tags"), botFile = opt(argv, "bot-file"), summary = opt(argv, "summary"), nickname = opt(argv, "nickname");
   const nodak = nodakFlag(argv), check = argv.includes("--check");
   if (!title || !category || !bodyFile) fail('post --title "제목" --category "업무 자동화" --body-file post.md [--bot-file bot.md] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check]');
   if (!CATEGORIES.includes(category)) fail(`분류는 ${CATEGORIES.join(" · ")} 중 하나야`);
@@ -143,7 +143,7 @@ async function post(argv) {
   if (!cover && !body.pics) console.log("(그림이 하나도 없어 — 사례글은 캡처 1장 이상이 좋아)");
   if (check) { console.log(`검사만 했어 — 본문 그림 ${body.pics}장${cover ? " + 대표 그림" : ""}${bot ? " + 봇용" : ""}${nodak ? " + 🌱 노닥력" : ""}. 올리지 않았어`); return; }
   const cover_url = cover ? await upload(resolve(cover)) : undefined;
-  const j = await must(api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}) }));
+  const j = await must(api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}), ...(nickname ? { nickname } : {}) }).catch((e) => fail(e.body?.needNick ? "글쓴이 닉네임이 아직 없어. 사람한테 「글에 보일 닉네임(2~16자) 뭘로 할까?」 묻고, 같은 명령에 --nickname \"닉네임\" 을 붙여 다시 올려 줘 (실명 말고)" : e.message)));
   console.log(`글 올렸어 → ${API}${j.url}`);
   const mineNow = (await api("/api/posts?mine=1", undefined, "GET").catch(() => ({}))).posts?.find((p) => j.url.endsWith(p.slug));
   if (mineNow) console.log(`태그: ${(mineNow.tags || []).join(', ') || '없음 — 태그를 달아야 하면 edit <slug> --tags "…"'}`);
