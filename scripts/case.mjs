@@ -2,6 +2,7 @@
 // nodak-library — 노닥 사례 게시판(nodak.org/library)에 사례글 올리기·고치기·내리기. Node 18+ 만 있으면 된다 (설치할 것 없음)
 //
 //   node case.mjs setup <열쇠 코드> [--reissue]   → 처음 한 번. nodak.org/library/write 「AI한테 시킬 말 복사」에 든 15분짜리 코드로 열쇠를 받아 저장 (값은 안 찍음)
+//   node case.mjs update                          → 스킬 새 버전 바로 확인 (평소엔 한 시간에 한 번 저절로)
 //   node case.mjs whoami                          → 열쇠가 누구 건지 (글쓴이 이름)
 //   node case.mjs post --title "…" --summary "한 줄 설명" --category "업무 자동화" --body-file post.md [--bot-file bot.md] [--nodak] [--cover 그림.png] [--tags "a,b"] [--check]
 //   node case.mjs mine                            → 내 글 목록 (내려간 글 포함)
@@ -20,6 +21,11 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, statSync
 import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { selfUpdate } from "./_selfupdate.mjs";
+
+// 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀. `update`는 바로 확인
+const updated = await selfUpdate({ force: process.argv[2] === "update" });
+if (process.argv[2] === "update") { console.log({ latest: "사례글 스킬 최신이야", skip: "자동 업데이트가 꺼져 있거나 git clone 한 판이 아니야", offline: "깃허브에 못 닿았어. 지금 버전 그대로야", custom: "", failed: "" }[updated] ?? ""); process.exit(0); }
 
 const API = (process.env.BOARD_API || "https://nodak.org").replace(/\/$/, "");
 const CATEGORIES = ["업무 자동화", "마을 생활", "뽀야 연재", "1기 과제"];

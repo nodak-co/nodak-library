@@ -8,6 +8,10 @@ import { readdirSync, statSync, readFileSync, existsSync } from "node:fs";
 import { join, basename } from "node:path";
 import { execFileSync } from "node:child_process";
 import { homedir } from "node:os";
+import { selfUpdate } from "./_selfupdate.mjs";
+
+// 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀. `update`는 바로 확인
+const updated = await selfUpdate({ force: process.argv[2] === "update" });
 
 const H = homedir();
 const arg = (k) => { const i = process.argv.indexOf(`--${k}`); return i >= 0 ? process.argv[i + 1] : undefined; };

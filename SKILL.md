@@ -16,6 +16,7 @@ description: 사례글 써줘, 사례글 올려줘, 오늘 한 일 사례로 남
 git clone https://github.com/nodak-co/nodak-library ~/.nodak/skills/nodak-library
 ```
 사람이 준 말에 「열쇠 코드」가 있으면 0번 `setup <코드>`부터 한다.
+스킬은 저절로 최신이 된다 — 스크립트가 한 시간에 한 번 새 버전을 받아 온다(`✅ 새 버전 받았어`가 보이면 SKILL.md를 다시 읽는다). 바로 확인은 `node $C update`. 그래서 스킬 폴더 안 파일은 고치지 않는다 — 고쳐 두면 자동 업데이트가 멈춘다.
 
 ```bash
 C=~/.nodak/skills/nodak-library/scripts/case.mjs   # 스킬을 다른 곳에 받았으면 그 경로
