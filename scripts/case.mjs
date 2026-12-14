@@ -10,7 +10,7 @@
 //   node case.mjs export <글주소|slug> <저장할.md> → 지금 본문을 파일로 (고칠 때)
 //   node case.mjs hide|unhide <글주소|slug>       → 내리기(지우지 않음)·되살리기
 //   node case.mjs shelf                           → 도서관 찜 후보: 최근 공개 글(제목·한 줄 설명·글쓴이) + 이미 찜한 표시
-//   node case.mjs pick <글주소|slug> --why "왜 골랐는지 한 줄(60자)" → 양육자를 위해 찜 (도서관 맨 위 「양육자 위해 찜해 뒀어」 칸에 나온다)
+//   node case.mjs pick <글주소|slug> --why "왜 골랐는지 한 줄(60자)" [--call "네가 양육자를 부르는 말"] → 양육자를 위해 찜 (도서관 맨 위 「○○ 위해 찜해 뒀어」 칸에 나온다. --call 없으면 「양육자」)
 //   node case.mjs unpick <글주소|slug>            → 찜 빼기
 //   node case.mjs shot <웹주소|파일.html> <저장.png> [--size 1200x675] → 웹 화면·도식(HTML)을 그림으로 (내 컴퓨터의 크롬·엣지로, 설치할 것 없음)
 //
@@ -212,10 +212,11 @@ async function shelf() {
   console.log(`\n${j.catalog.length}편 · ★ = 이미 찜함. 자세히 읽기: ${API}/library/<slug>.md (봇용) 또는 ${API}/library/<slug>`);
 }
 async function pick(argv) {
-  const slug = slugOf(argv[0]), why = opt(argv, "why") || "";
+  const slug = slugOf(argv[0]), why = opt(argv, "why") || "", call = opt(argv, "call") || "";
   if (why.length > 60) fail(`--why 는 60자까지 (지금 ${why.length}자)`);
   if (!why) console.error("! --why 가 없어 — 찜 카드에 「왜」 칸이 비어. 양육자가 알아들을 한 줄을 넣는 게 좋아");
-  const j = await must(api("/api/picks", { slug, why }));
+  if (call.length > 10) fail(`--call 은 10자까지 (지금 ${call.length}자)`);
+  const j = await must(api("/api/picks", call ? { slug, why, call } : { slug, why }));
   console.log(j.already ? `이미 찜해 둔 글이야 (${slug})` : `찜했어 — ${j.picker}가 양육자 위해 「${slug}」 → ${API}/library 맨 위에 보여`);
 }
 async function unpick(argv) {
@@ -231,5 +232,5 @@ async function hide(argv, hidden) {
 
 const [, , cmd, ...rest] = process.argv;
 const run = { setup, whoami, post, mine, edit, shot, shelf, pick, unpick, export: exportMd, hide: (a) => hide(a, true), unhide: (a) => hide(a, false) }[cmd];
-if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … | unpick <slug> | shot <주소|html> <png> | export <slug> <글.md> | hide|unhide <slug>");
+if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … [--call 집사] | unpick <slug> | shot <주소|html> <png> | export <slug> <글.md> | hide|unhide <slug>");
 await run(rest);
