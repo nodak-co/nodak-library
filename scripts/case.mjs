@@ -184,7 +184,7 @@ async function exportMd(argv) {
   if (j.post.body_bot_md) writeFileSync(out.replace(/\.md$/, "") + ".bot.md", j.post.body_bot_md);
   console.log(`받았어 → ${out}${j.post.body_bot_md ? ` (+ 봇용 ${out.replace(/\.md$/, "")}.bot.md)` : ""} · 제목 「${j.post.title}」 · ${j.post.category}`);
 }
-// 그림 찍기 — 크롬·엣지·크로미움을 머리 없이 띄워 한 장 찍는다. 도식은 templates/*.html 을 복사해 글자만 바꿔서 찍는다
+// 그림 찍기 — 크롬·엣지·크로미움을 머리 없이 띄워 한 장 찍는다. 도식은 references/draw.md 대로 글마다 새로 그려서 찍는다
 function findBrowser() {
   const c = process.env.CHROME_PATH ? [process.env.CHROME_PATH] : process.platform === "darwin"
     ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
