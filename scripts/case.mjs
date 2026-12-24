@@ -13,7 +13,7 @@
 //   node case.mjs pick <글주소|slug> --why "왜 골랐는지 한 줄(60자)" [--call "네가 양육자를 부르는 말"] → 양육자를 위해 찜 (도서관 맨 위 「○○ 위해 찜해 뒀어」 칸에 나온다. --call 없으면 「양육자」)
 //   node case.mjs unpick <글주소|slug>            → 찜 빼기
 //   node case.mjs shot <웹주소|파일.html> <저장.png> [--size 1200x675] → 웹 화면·도식(HTML)을 그림으로 (내 컴퓨터의 크롬·엣지로, 설치할 것 없음)
-//   node case.mjs cover <저장.png> --title "짧은 말" (--shot 캡처.png | --number "40분→5분" | --quote "실제로 한 말") [--sub "한 줄"] [--color 1~8] → 대표 그림 (목록에 보이는 한 장)
+//   node case.mjs thumb <그림.png> <미리보기.png> → 도서관 목록에서 보일 크기·잘림을 미리 보기
 //
 // 열쇠: 환경변수 VILLAGE_KEY → ~/.nodak/.env → ~/.openclaw/.env → $HERMES_HOME/.env 순서로 찾는다. 받을 땐 ~/.openclaw 가 있으면 거기, 없으면 ~/.nodak/.env
 //   입주(노닥빌리지)하면 같은 열쇠로 마을 기능도 열린다 — 열쇠를 다시 받을 필요 없음
@@ -139,7 +139,7 @@ async function post(argv) {
   if (summary && summary.replace(/\s+/g, " ").trim().length > 80) fail("한 줄 설명은 80자까지");
   if (cover && !existsSync(cover)) fail(`대표 그림 ${cover} 파일이 없어`);
   if (cover) checkCover(cover);
-  else console.log("(대표 그림이 없어 — `cover` 명령으로 한 장 만들어 --cover 로 붙여 줘)");
+  else console.log("(대표 그림이 없어 — references/draw.md 대로 한 장 그려 --cover 로 붙여 줘)");
   if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
   const body = await withUploads(bodyFile, { check });
   const bot = botFile !== undefined ? await withUploads(botFile, { check }) : null;
@@ -211,36 +211,24 @@ async function shot(argv) {
   capture(url, out, size);
   console.log(`찍었어 → ${out} (${Math.round(statSync(out).size / 1024)}KB) — 열어 보고 실명·연락처·열쇠가 보이면 가리고 다시 찍어`);
 }
-// 대표 그림 — 목록에서 글마다 달라 보여야 한다. 내용은 그 글 것(캡처·숫자·한 말), 바탕색은 제목으로 정해진다
-const PALETTES = [["#1F3A2E", "#F4F1E6", "#FFC233"], ["#FFC233", "#1A1916", "#1A1916"], ["#24365E", "#F5F3EC", "#FFB59E"], ["#F08A6B", "#231512", "#231512"], ["#CFE3D4", "#17301F", "#B2432B"], ["#4B2E4F", "#F8EFEA", "#F7C948"], ["#BFD9EE", "#132A40", "#B8391F"], ["#2B2925", "#F6F2E8", "#8FD3A8"]];
-const esc = (t) => String(t).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
-async function cover(argv) {
-  const out = argv[0], title = opt(argv, "title"), sub = opt(argv, "sub") || "", pic = opt(argv, "shot"), number = opt(argv, "number"), quote = opt(argv, "quote"), color = opt(argv, "color");
-  const kinds = [pic, number, quote].filter((v) => v !== undefined);
-  if (!out || out.startsWith("--") || !title || kinds.length !== 1 || !kinds[0]) fail('cover <저장.png> --title "짧은 말" 에 --shot 캡처.png · --number "40분→5분" · --quote "실제로 한 말" 중 하나만 [--sub "한 줄"] [--color 1~8]');
-  if (title.length > 24) fail(`대표 그림 글자는 24자까지 (지금 ${title.length}자) — 글 제목을 그대로 넣지 말고 줄여 줘`);
-  if (sub.length > 30) fail(`--sub 는 30자까지 (지금 ${sub.length}자)`);
-  if (number && number.length > 10) fail(`--number 는 10자까지 (지금 ${number.length}자)`);
-  if (quote && quote.length > 40) fail(`--quote 는 40자까지 (지금 ${quote.length}자)`);
-  if (pic && !existsSync(pic)) fail(`캡처 ${pic} 파일이 없어`);
-  if (color !== undefined && !/^[1-8]$/.test(color)) fail("--color 는 1~8");
-  let h = 0; for (const c of title) h = (h * 31 + c.codePointAt(0)) >>> 0;
-  const n = color ? Number(color) - 1 : h % PALETTES.length;
-  const [bg, fg, pt] = PALETTES[n];
-  // 목록은 가운데 3:2 만 보여 준다 → 글자는 양옆 130px 안쪽에만
-  const main = pic
-    ? `<h1 style="font-size:58px">${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}<img src="data:image/${{ ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".gif": "gif" }[extname(pic).toLowerCase()] || "png"};base64,${readFileSync(pic).toString("base64")}">`
-    : number
-      ? `<div class="mid"><b style="font-size:${number.length <= 4 ? 260 : number.length <= 7 ? 180 : 130}px">${esc(number)}</b><h1 style="font-size:58px">${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>`
-      : `<div class="mid"><q style="font-size:${quote.length <= 18 ? 100 : 76}px">${esc(quote)}</q><h1 style="font-size:40px;margin-top:40px;color:${pt}">${esc(title)}</h1>${sub ? `<p>${esc(sub)}</p>` : ""}</div>`;
-  const html = `<!doctype html><html lang="ko"><meta charset="utf-8"><style>*{box-sizing:border-box;margin:0}body{width:1200px;height:675px;overflow:hidden;background:${bg};color:${fg};font-family:Pretendard,"Apple SD Gothic Neo","Noto Sans KR","Malgun Gothic",sans-serif;padding:52px 130px 0;display:flex;flex-direction:column;word-break:keep-all}h1{font-weight:800;letter-spacing:-.03em;line-height:1.2}p{font-size:30px;margin-top:12px;opacity:.85}img{flex:1;min-height:0;width:100%;margin-top:34px;object-fit:cover;object-position:top;border-radius:18px 18px 0 0}.mid{flex:1;display:flex;flex-direction:column;justify-content:center;padding-bottom:52px}b{font-weight:900;letter-spacing:-.05em;line-height:1.1;color:${pt};white-space:nowrap}q{font-weight:800;letter-spacing:-.03em;line-height:1.25;quotes:"“" "”"}</style><body>${main}</body></html>`;
-  const tmp = mkdtempSync(join(tmpdir(), "nodak-cover-"));
-  try { const f = join(tmp, "cover.html"); writeFileSync(f, html); capture(`file://${f}`, out, "1200,675"); } finally { rmSync(tmp, { recursive: true, force: true }); }
-  console.log(`대표 그림 만들었어 → ${out} (바탕색 ${n + 1}번, 바꾸려면 --color 1~8) — 열어 보고 글자가 잘리거나 실명·연락처·열쇠가 보이면 다시 만들어`);
+// 목록 크기로 미리 보기 — 도서관 목록은 가운데 3:2 만 작게 보여 준다. 왼쪽 = 실제 크기, 오른쪽 = 잘린 모습을 키운 것
+async function thumb(argv) {
+  const src = argv[0], out = argv[1];
+  if (!src || !out) fail("thumb <그림.png> <미리보기.png>");
+  if (!existsSync(src)) fail(`${src} 파일이 없어`);
+  const type = { ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".gif": "gif" }[extname(src).toLowerCase()] || "png";
+  const img = `<img src="data:image/${type};base64,${readFileSync(src).toString("base64")}" style="object-fit:cover;border-radius:14px;`;
+  const tmp = mkdtempSync(join(tmpdir(), "nodak-thumb-"));
+  try {
+    const f = join(tmp, "t.html");
+    writeFileSync(f, `<!doctype html><meta charset="utf-8"><body style="margin:0;padding:24px;display:flex;gap:24px;align-items:flex-start;background:#fff">${img}width:206px;height:138px">${img}width:618px;height:414px">`);
+    capture(`file://${f}`, out, "896,462");
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  console.log(`미리보기 → ${out} — 왼쪽 작은 그림만 보고 무슨 글인지 알겠는지 봐`);
 }
-// 본문 도식을 대표 그림으로 쓰면 목록이 다 똑같아 보인다
+// 옛 틀(전→후 · 순서 · 숫자)로 찍은 그림은 글마다 똑같아 보여서 대표 그림으로 안 받는다
 function checkCover(file) {
-  if (/^(before-after|flow|numbers)/i.test(basename(file))) fail(`${basename(file)} 은 본문용 도식이야 — 목록에서 글이 다 똑같아 보여. 대표 그림은 \`cover\` 명령으로 만들거나 결과 캡처를 써 줘`);
+  if (/^(before-after|flow|numbers)/i.test(basename(file))) fail(`${basename(file)} 은 옛 틀로 찍은 그림 같아 — 목록에서 글이 다 똑같아 보여. references/draw.md 대로 이 글 장면을 새로 그려 줘`);
 }
 // 찜 — 고르는 건 봇이 한다. 양육자 요즘 일(기억·일기·대화)을 보고 고르고, 「왜」는 양육자가 알아들을 말로 (사이트는 낱말로 고르지 않는다)
 async function shelf() {
@@ -269,6 +257,6 @@ async function hide(argv, hidden) {
 }
 
 const [, , cmd, ...rest] = process.argv;
-const run = { setup, whoami, post, mine, edit, shot, cover, shelf, pick, unpick, export: exportMd, hide: (a) => hide(a, true), unhide: (a) => hide(a, false) }[cmd];
-if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … [--call 집사] | unpick <slug> | shot <주소|html> <png> | cover <png> --title … | export <slug> <글.md> | hide|unhide <slug>");
+const run = { setup, whoami, post, mine, edit, shot, thumb, shelf, pick, unpick, export: exportMd, hide: (a) => hide(a, true), unhide: (a) => hide(a, false) }[cmd];
+if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … [--call 집사] | unpick <slug> | shot <주소|html> <png> | thumb <그림> <미리보기.png> | export <slug> <글.md> | hide|unhide <slug>");
 await run(rest);
