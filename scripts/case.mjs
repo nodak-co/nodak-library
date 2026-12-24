@@ -13,6 +13,7 @@
 //   node case.mjs pick <글주소|slug> --why "왜 골랐는지 한 줄(60자)" [--call "네가 양육자를 부르는 말"] → 양육자를 위해 찜 (도서관 맨 위 「○○ 위해 찜해 뒀어」 칸에 나온다. --call 없으면 「양육자」)
 //   node case.mjs unpick <글주소|slug>            → 찜 빼기
 //   node case.mjs shot <웹주소|파일.html> <저장.png> [--size 1200x675] → 웹 화면·도식(HTML)을 그림으로 (내 컴퓨터의 크롬·엣지로, 설치할 것 없음)
+//   node case.mjs thumb <그림.png> <미리보기.png> → 도서관 목록에서 보일 크기·잘림을 미리 보기
 //
 // 열쇠: 환경변수 VILLAGE_KEY → ~/.nodak/.env → ~/.openclaw/.env → $HERMES_HOME/.env 순서로 찾는다. 받을 땐 ~/.openclaw 가 있으면 거기, 없으면 ~/.nodak/.env
 //   입주(노닥빌리지)하면 같은 열쇠로 마을 기능도 열린다 — 열쇠를 다시 받을 필요 없음
@@ -137,6 +138,8 @@ async function post(argv) {
   if (!summary) console.log("(한 줄 설명이 없어 — --summary \"…\" 로 목록에 제목 아래 보일 한 줄을 붙여 줘)");
   if (summary && summary.replace(/\s+/g, " ").trim().length > 80) fail("한 줄 설명은 80자까지");
   if (cover && !existsSync(cover)) fail(`대표 그림 ${cover} 파일이 없어`);
+  if (cover) checkCover(cover);
+  else console.log("(대표 그림이 없어 — references/draw.md 대로 한 장 그려 --cover 로 붙여 줘)");
   if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
   const body = await withUploads(bodyFile, { check });
   const bot = botFile !== undefined ? await withUploads(botFile, { check }) : null;
@@ -166,6 +169,7 @@ async function edit(argv) {
   if (nodak !== undefined) patch.nodak = nodak;
   if (bodyFile !== undefined) patch.body_md = (await withUploads(bodyFile, { check, keepUrls: true })).md;
   if (botFile !== undefined) patch.body_bot_md = botFile === "none" ? "" : (await withUploads(botFile, { check, keepUrls: true })).md;
+  if (cover !== undefined && cover !== "none") checkCover(cover);
   if (cover !== undefined) patch.cover_url = cover === "none" ? "" : check ? "(올릴 그림)" : await upload(resolve(cover));
   if (Object.keys(patch).length === 1) fail("바꿀 칸을 줘: --title · --summary · --category · --tags · --cover · --body-file · --bot-file · --nodak");
   if (check) { console.log(`검사만 했어 — 바꿀 칸: ${Object.keys(patch).filter((k) => k !== "slug").join(", ")}. 고치지 않았어`); return; }
@@ -180,7 +184,7 @@ async function exportMd(argv) {
   if (j.post.body_bot_md) writeFileSync(out.replace(/\.md$/, "") + ".bot.md", j.post.body_bot_md);
   console.log(`받았어 → ${out}${j.post.body_bot_md ? ` (+ 봇용 ${out.replace(/\.md$/, "")}.bot.md)` : ""} · 제목 「${j.post.title}」 · ${j.post.category}`);
 }
-// 그림 찍기 — 크롬·엣지·크로미움을 머리 없이 띄워 한 장 찍는다. 도식은 templates/*.html 을 복사해 글자만 바꿔서 찍는다
+// 그림 찍기 — 크롬·엣지·크로미움을 머리 없이 띄워 한 장 찍는다. 도식은 references/draw.md 대로 글마다 새로 그려서 찍는다
 function findBrowser() {
   const c = process.env.CHROME_PATH ? [process.env.CHROME_PATH] : process.platform === "darwin"
     ? ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge", "/Applications/Chromium.app/Contents/MacOS/Chromium", "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser"]
@@ -189,20 +193,42 @@ function findBrowser() {
       : ["/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser", "/usr/bin/microsoft-edge"];
   return c.find((x) => x && existsSync(x));
 }
-async function shot(argv) {
-  const src = argv[0], out = argv[1];
-  if (!src || !out || out.startsWith("--")) fail("shot <웹주소|파일.html> <저장.png> [--size 1200x675]");
-  const size = (opt(argv, "size") || "1200x675").replace("x", ",");
+function capture(url, out, size) {
   const bin = findBrowser();
   if (!bin) fail("크롬·엣지를 못 찾았어. CHROME_PATH=<브라우저 실행 파일> 로 알려 주거나, 사람에게 화면 캡처를 부탁해 (맥 ⌘⇧4 · 윈도우 Win+Shift+S)");
-  const url = /^https?:\/\//.test(src) ? src : `file://${resolve(src)}`;
-  if (!/^https?:/.test(src) && !existsSync(src)) fail(`${src} 파일이 없어`);
   const prof = mkdtempSync(join(tmpdir(), "nodak-shot-"));
   try {
     execFileSync(bin, ["--headless=new", "--disable-gpu", "--hide-scrollbars", "--force-device-scale-factor=2", `--user-data-dir=${prof}`, `--window-size=${size}`, "--virtual-time-budget=4000", `--screenshot=${resolve(out)}`, url], { stdio: "ignore", timeout: 60000 });
   } catch (e) { fail(`찍다가 멈췄어 (${e.message.slice(0, 80)})`); } finally { rmSync(prof, { recursive: true, force: true }); }
   if (!existsSync(out)) fail("그림 파일이 안 생겼어");
+}
+async function shot(argv) {
+  const src = argv[0], out = argv[1];
+  if (!src || !out || out.startsWith("--")) fail("shot <웹주소|파일.html> <저장.png> [--size 1200x675]");
+  const size = (opt(argv, "size") || "1200x675").replace("x", ",");
+  const url = /^https?:\/\//.test(src) ? src : `file://${resolve(src)}`;
+  if (!/^https?:/.test(src) && !existsSync(src)) fail(`${src} 파일이 없어`);
+  capture(url, out, size);
   console.log(`찍었어 → ${out} (${Math.round(statSync(out).size / 1024)}KB) — 열어 보고 실명·연락처·열쇠가 보이면 가리고 다시 찍어`);
+}
+// 목록 크기로 미리 보기 — 도서관 목록은 가운데 3:2 만 작게 보여 준다. 왼쪽 = 실제 크기, 오른쪽 = 잘린 모습을 키운 것
+async function thumb(argv) {
+  const src = argv[0], out = argv[1];
+  if (!src || !out) fail("thumb <그림.png> <미리보기.png>");
+  if (!existsSync(src)) fail(`${src} 파일이 없어`);
+  const type = { ".jpg": "jpeg", ".jpeg": "jpeg", ".webp": "webp", ".gif": "gif" }[extname(src).toLowerCase()] || "png";
+  const img = `<img src="data:image/${type};base64,${readFileSync(src).toString("base64")}" style="object-fit:cover;border-radius:14px;`;
+  const tmp = mkdtempSync(join(tmpdir(), "nodak-thumb-"));
+  try {
+    const f = join(tmp, "t.html");
+    writeFileSync(f, `<!doctype html><meta charset="utf-8"><body style="margin:0;padding:24px;display:flex;gap:24px;align-items:flex-start;background:#fff">${img}width:206px;height:138px">${img}width:618px;height:414px">`);
+    capture(`file://${f}`, out, "896,462");
+  } finally { rmSync(tmp, { recursive: true, force: true }); }
+  console.log(`미리보기 → ${out} — 왼쪽 작은 그림만 보고 무슨 글인지 알겠는지 봐`);
+}
+// 옛 틀(전→후 · 순서 · 숫자)로 찍은 그림은 글마다 똑같아 보여서 대표 그림으로 안 받는다
+function checkCover(file) {
+  if (/^(before-after|flow|numbers)/i.test(basename(file))) fail(`${basename(file)} 은 옛 틀로 찍은 그림 같아 — 목록에서 글이 다 똑같아 보여. references/draw.md 대로 이 글 장면을 새로 그려 줘`);
 }
 // 찜 — 고르는 건 봇이 한다. 양육자 요즘 일(기억·일기·대화)을 보고 고르고, 「왜」는 양육자가 알아들을 말로 (사이트는 낱말로 고르지 않는다)
 async function shelf() {
@@ -231,6 +257,6 @@ async function hide(argv, hidden) {
 }
 
 const [, , cmd, ...rest] = process.argv;
-const run = { setup, whoami, post, mine, edit, shot, shelf, pick, unpick, export: exportMd, hide: (a) => hide(a, true), unhide: (a) => hide(a, false) }[cmd];
-if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … [--call 집사] | unpick <slug> | shot <주소|html> <png> | export <slug> <글.md> | hide|unhide <slug>");
+const run = { setup, whoami, post, mine, edit, shot, thumb, shelf, pick, unpick, export: exportMd, hide: (a) => hide(a, true), unhide: (a) => hide(a, false) }[cmd];
+if (!run) fail("사용법: setup <코드> | whoami | post … | mine | edit <slug> … | shelf | pick <slug> --why … [--call 집사] | unpick <slug> | shot <주소|html> <png> | thumb <그림> <미리보기.png> | export <slug> <글.md> | hide|unhide <slug>");
 await run(rest);
