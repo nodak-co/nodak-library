@@ -169,7 +169,7 @@ async function post(argv) {
   const cover_url = cover ? await upload(resolve(cover)) : undefined;
   sent.save();
   const j = await api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}), ...(nickname ? { nickname } : {}) }).then((r) => { if (!r.url) throw new Error("답이 깨져서 왔어"); return r; }).catch((e) => {
-    if (!e.status || e.status >= 500 || e.status === 408) fail(`${e.message}\n  올라갔는지 확실하지 않아. 같은 제목으로 다시 돌려줘 — 이미 올라갔으면 또 올리지 않아`);
+    if (!e.status || e.status >= 500 || e.status === 408) fail(`${e.message}\n  올라갔는지 확실하지 않아. 바로 다시 돌리면 두 편이 될 수 있어. 1분 뒤 mine 으로 먼저 확인하고, 없으면 같은 제목으로 다시 돌려줘`);
     sent.clear();
     fail(e.body?.needNick ? "글쓴이 닉네임이 아직 없어. 사람한테 「글에 보일 닉네임(2~16자) 뭘로 할까?」 묻고, 같은 명령에 --nickname \"닉네임\" 을 붙여 다시 올려 줘 (실명 말고)" : e.message);
   });
