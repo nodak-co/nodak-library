@@ -22,6 +22,7 @@ import { readFileSync, writeFileSync, existsSync, mkdirSync, chmodSync, statSync
 import { dirname, resolve, extname, join, basename } from "node:path";
 import { homedir, tmpdir } from "node:os";
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { selfUpdate } from "./_selfupdate.mjs";
 
 // 스킬 저절로 최신 유지 — 한 시간에 한 번 확인, 고친 데 있으면 안 덮어씀. `update`는 바로 확인
@@ -129,6 +130,20 @@ async function whoami() {
   const j = await must(api("/api/auth?a=me", undefined, "GET"));
   console.log(`글쓴이: ${j.name || "(이름 없음)"}${j.house ? ` · ${j.house.name}` : ""}`);
 }
+// 같은 제목을 앞서 보냈는데 답을 못 받았나 — 게시판은 같은 글을 거르지 않아서 여기서 본다
+//   보내기 직전에 「그때 이미 있던 같은 제목 글」을 적어 두고(save) 답을 받으면 지운다(clear). 적어 둔 것이 남아 있는데 목록에 새 글이 생겼으면 그 글이 올라간 것(slug)
+//   파일 이름 = 주소·열쇠·제목의 해시. 답을 받은 뒤 같은 제목으로 또 올리는 것은 막지 않는다
+async function sentBefore(title) {
+  const file = join(homedir(), ".nodak", "sent-posts", createHash("sha256").update(JSON.stringify([API, readKey(), title.trim()])).digest("hex").slice(0, 32));
+  const { posts = [] } = await must(api("/api/posts?mine=1", undefined, "GET"));
+  const same = posts.filter((p) => p.title === title.trim()).map((p) => p.slug);
+  let old = null; try { old = JSON.parse(readFileSync(file, "utf8")); } catch {}
+  return {
+    slug: old && same.find((x) => !old.includes(x)),
+    save() { mkdirSync(dirname(file), { recursive: true }); writeFileSync(file, JSON.stringify(same)); },
+    clear() { rmSync(file, { force: true }); },
+  };
+}
 async function post(argv) {
   const title = opt(argv, "title"), category = opt(argv, "category"), bodyFile = opt(argv, "body-file"), cover = opt(argv, "cover"), tags = opt(argv, "tags"), botFile = opt(argv, "bot-file"), summary = opt(argv, "summary"), nickname = opt(argv, "nickname");
   const nodak = nodakFlag(argv), check = argv.includes("--check");
@@ -141,12 +156,24 @@ async function post(argv) {
   if (cover) checkCover(cover);
   else console.log("(대표 그림이 없어 — references/draw.md 대로 한 장 그려 --cover 로 붙여 줘)");
   if (botFile !== undefined && !existsSync(botFile)) fail(`봇용 파일 ${botFile} 이 없어`);
+  const sent = check ? null : await sentBefore(title);
+  if (sent?.slug) {
+    sent.clear();
+    console.log(`이 글은 앞서 보냈을 때 이미 올라갔어 → ${API}/library/${sent.slug}\n이번엔 새로 올리지 않았어. 내용을 바꾸려면 edit ${sent.slug} — 같은 제목으로 한 편 더 올릴 때만 같은 명령을 다시 돌려줘`);
+    return;
+  }
   const body = await withUploads(bodyFile, { check });
   const bot = botFile !== undefined ? await withUploads(botFile, { check }) : null;
   if (!cover && !body.pics) console.log("(그림이 하나도 없어 — 사례글은 캡처 1장 이상이 좋아)");
   if (check) { console.log(`검사만 했어 — 본문 그림 ${body.pics}장${cover ? " + 대표 그림" : ""}${bot ? " + 봇용" : ""}${nodak ? " + 🌱 노닥력" : ""}. 올리지 않았어`); return; }
   const cover_url = cover ? await upload(resolve(cover)) : undefined;
-  const j = await must(api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}), ...(nickname ? { nickname } : {}) }).catch((e) => fail(e.body?.needNick ? "글쓴이 닉네임이 아직 없어. 사람한테 「글에 보일 닉네임(2~16자) 뭘로 할까?」 묻고, 같은 명령에 --nickname \"닉네임\" 을 붙여 다시 올려 줘 (실명 말고)" : e.message)));
+  sent.save();
+  const j = await api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}), ...(nickname ? { nickname } : {}) }).then((r) => { if (!r.url) throw new Error("답이 깨져서 왔어"); return r; }).catch((e) => {
+    if (!e.status || e.status >= 500 || e.status === 408) fail(`${e.message}\n  올라갔는지 확실하지 않아. 같은 제목으로 다시 돌려줘 — 이미 올라갔으면 또 올리지 않아`);
+    sent.clear();
+    fail(e.body?.needNick ? "글쓴이 닉네임이 아직 없어. 사람한테 「글에 보일 닉네임(2~16자) 뭘로 할까?」 묻고, 같은 명령에 --nickname \"닉네임\" 을 붙여 다시 올려 줘 (실명 말고)" : e.message);
+  });
+  sent.clear();
   console.log(`글 올렸어 → ${API}${j.url}`);
   const mineNow = (await api("/api/posts?mine=1", undefined, "GET").catch(() => ({}))).posts?.find((p) => j.url.endsWith(p.slug));
   if (mineNow) console.log(`태그: ${(mineNow.tags || []).join(', ') || '없음 — 태그를 달아야 하면 edit <slug> --tags "…"'}`);
