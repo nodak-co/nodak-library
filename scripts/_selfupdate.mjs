@@ -41,6 +41,6 @@ export async function selfUpdate({ force = false } = {}) {
   }
   const skillChanged = git("rev-parse", "HEAD:SKILL.md").stdout.trim() !== before;
   console.error(`✅ 사례글 스킬 새 버전 받았어.${skillChanged ? ` SKILL.md가 바뀌었으니 ${join(ROOT, "SKILL.md")} 를 다시 읽고 그대로 따라 해.` : ""}`);
-  const again = spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit", env: { ...process.env, LIBRARY_UPDATED: "1" } });
+  const again = spawnSync(process.execPath, process.argv.slice(1), { stdio: "inherit", env: { ...process.env, LIBRARY_UPDATED: "1", LIBRARY_STARTED_AT: String(Date.now() - process.uptime() * 1000) } });
   process.exit(again.status ?? 1);
 }
