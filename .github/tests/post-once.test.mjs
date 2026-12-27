@@ -10,31 +10,54 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const CASE = path.join(process.env.SKILL_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), "scripts/case.mjs");
-let posts = [], cut = false;
+let posts = [], cut = false, hold = null, rids = []; // hold = 저장 요청마다 답할 때를 시험이 정한다
 const srv = http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d)).on("end", () => {
     let out = { posts };
     if (q.method === "POST") {
-      const { title, category } = JSON.parse(b), slug = `p${posts.length + 1}-abc`;
-      posts.unshift({ slug, title, category, tags: [], status: "published", created_at: new Date().toISOString() });
+      const { title, category, rid } = JSON.parse(b); rids.push(rid);
+      const had = rid && posts.find((p) => p.rid === rid), slug = had?.slug || `p${posts.length + 1}-abc`; // 진짜 게시판처럼 같은 번호는 한 편
+      if (!had) posts.unshift({ rid, slug, title, category, tags: [], status: "published", created_at: new Date().toISOString() });
       if (cut) return q.socket.destroy();
-      out = { ok: true, url: `/library/${slug}`, slug };
+      out = { ok: true, url: `/library/${slug}`, slug, ...(had ? { dup: true } : {}) };
     }
-    s.writeHead(200, { "content-type": "application/json" }); s.end(JSON.stringify(out));
+    const answer = () => { s.writeHead(200, { "content-type": "application/json" }); s.end(JSON.stringify(out)); };
+    if (hold && q.method === "POST") hold.push(answer); else answer();
   });
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "once-"));
 test.after(() => { srv.close(); fs.rmSync(T, { recursive: true, force: true }); });
 fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20));
-const post = (title = "제목입니다") => new Promise((ok) => {
-  const c = spawn("node", [CASE, "post", "--title", title, "--summary", "s", "--category", "업무 자동화", "--body-file", "b.md"], { cwd: T, env: { PATH: process.env.PATH, HOME: T, BOARD_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: "dk_" + "a".repeat(32), LIBRARY_AUTO_UPDATE: "0" } });
+const post = (title = "제목입니다", env = {}) => new Promise((ok) => {
+  const c = spawn("node", [CASE, "post", "--title", title, "--summary", "s", "--category", "업무 자동화", "--body-file", "b.md"], { cwd: T, env: { PATH: process.env.PATH, HOME: T, BOARD_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: "dk_" + "a".repeat(32), LIBRARY_AUTO_UPDATE: "0", ...env } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
 });
-const start = () => { posts = []; cut = false; fs.rmSync(`${T}/.nodak`, { recursive: true, force: true }); };
+const start = () => { posts = []; cut = false; hold = null; rids = []; fs.rmSync(`${T}/.nodak`, { recursive: true, force: true }); };
 
 test("답이 끊긴 뒤 다시 돌리면 글은 하나", async () => { start(); cut = true; await post(); assert.equal(posts.length, 1); cut = false; const r = await post(); assert.equal(r.code, 0, r.o); assert.equal(posts.length, 1); });
 test("제대로 올라간 뒤 같은 제목으로 또 올리면 새 글", async () => { start(); await post(); await post(); assert.equal(posts.length, 2); });
 test("전에 쓴 같은 제목 글이 있어도 새 글이 올라가고, 끊긴 뒤에는 또 안 올라간다", async () => { start(); await post(); cut = true; await post(); cut = false; await post(); assert.equal(posts.length, 2); });
 test("제목이 다르면 따로 올라간다", async () => { start(); cut = true; await post(); cut = false; await post("다른 제목입니다"); assert.equal(posts.length, 2); });
+
+const until = async (f) => { for (let i = 0; i < 400 && !f(); i++) await new Promise((r) => setTimeout(r, 25)); assert.ok(f(), "기다리던 일이 안 일어남"); };
+test("같은 명령 여섯 개가 동시에 돌아도 번호와 글은 하나, 다 끝난 뒤 또 하면 새 글", async () => {
+  start(); hold = []; const all = Array.from({ length: 6 }, () => post()); await until(() => hold.length === 6); hold.forEach((f) => f()); hold = null;
+  const rs = await Promise.all(all); assert.ok(rs.every((r) => r.code === 0), rs.map((r) => r.o).join()); assert.match(rids[0], /^b[a-z0-9]{12,23}$/); assert.equal(new Set(rids).size, 1); assert.equal(posts.length, 1);
+  assert.equal(rs.filter((r) => /이번엔 새로 올리지 않았어/.test(r.o)).length, 5); await post(); assert.equal(posts.length, 2);
+});
+test("먼저 시작했지만 늦어진 쪽은, 다른 쪽이 답을 받고 끝난 뒤에 보내도 같은 번호로 간다", async () => {
+  start(); const at = String(Date.now()); await post(); const r = await post(undefined, { LIBRARY_STARTED_AT: at }); assert.equal(r.code, 0, r.o); assert.equal(rids[0], rids[1]); assert.equal(posts.length, 1);
+});
+test("제목이 같아도 본문이 다르면 동시에 돌려도 두 편", async () => {
+  start(); hold = []; const a = post(); await until(() => hold.length === 1); fs.writeFileSync(`${T}/b.md`, "다른 본문 ".repeat(20));
+  try { const b = post(); await until(() => hold.length === 2); hold.forEach((f) => f()); hold = null; await Promise.all([a, b]); assert.equal(posts.length, 2); } finally { fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20)); }
+});
+test("적어 둔 파일에 열쇠와 글 내용이 안 남는다", async () => {
+  start(); cut = true; await post(); const d = `${T}/.nodak/sent-posts`, all = fs.readdirSync(d).map((f) => f + fs.readFileSync(`${d}/${f}`, "utf8")).join("\n"); assert.ok(all && !/dk_|본문|제목/.test(all));
+});
+test("답이 끊긴 사이 같은 제목의 다른 글이 생겼어도, 다시 돌리면 앞서 보낸 그 글 주소로 답한다", async () => {
+  start(); cut = true; await post(); cut = false; posts.unshift({ slug: "other-abc", title: "제목입니다", category: "업무 자동화", tags: [], status: "published", created_at: new Date().toISOString() });
+  const r = await post(); assert.equal(r.code, 0, r.o); assert.match(r.o, /p1-abc/); assert.equal(posts.length, 2);
+});
