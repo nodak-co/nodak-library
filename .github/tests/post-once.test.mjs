@@ -10,12 +10,13 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const CASE = path.join(process.env.SKILL_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), "scripts/case.mjs");
-let posts = [], cut = false, hold = null, rids = []; // hold = 저장 요청마다 답할 때를 시험이 정한다
+let posts = [], cut = false, hold = null, rids = [], ups = 0; // hold = 저장 요청마다 답할 때를 시험이 정한다
 const srv = http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d)).on("end", () => {
     let out = { posts };
-    if (q.method === "POST") {
+    if (q.url === "/api/upload") out = { url: `https://files.nodak.co.kr/board/${++ups}.png` };
+    else if (q.method === "POST") {
       const { title, category, rid } = JSON.parse(b); rids.push(rid);
       const had = rid && posts.find((p) => p.rid === rid), slug = had?.slug || `p${posts.length + 1}-abc`; // 진짜 게시판처럼 같은 번호는 한 편
       if (!had) posts.unshift({ rid, slug, title, category, tags: [], status: "published", created_at: new Date().toISOString() });
@@ -23,15 +24,15 @@ const srv = http.createServer((q, s) => {
       out = { ok: true, url: `/library/${slug}`, slug, ...(had ? { dup: true } : {}) };
     }
     const answer = () => { s.writeHead(200, { "content-type": "application/json" }); s.end(JSON.stringify(out)); };
-    if (hold && q.method === "POST") hold.push(answer); else answer();
+    if (hold && q.method === "POST" && q.url !== "/api/upload") hold.push(answer); else answer();
   });
 });
 await new Promise((r) => srv.listen(0, "127.0.0.1", r));
 const T = fs.mkdtempSync(path.join(os.tmpdir(), "once-"));
 test.after(() => { srv.close(); fs.rmSync(T, { recursive: true, force: true }); });
 fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20));
-const post = (title = "제목입니다", env = {}) => new Promise((ok) => {
-  const c = spawn("node", [CASE, "post", "--title", title, "--summary", "s", "--category", "업무 자동화", "--body-file", "b.md"], { cwd: T, env: { PATH: process.env.PATH, HOME: T, BOARD_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: "dk_" + "a".repeat(32), LIBRARY_AUTO_UPDATE: "0", ...env } });
+const post = (title = "제목입니다", env = {}, more = []) => new Promise((ok) => {
+  const c = spawn("node", [CASE, "post", "--title", title, "--summary", "s", "--category", "업무 자동화", "--body-file", "b.md", ...more], { cwd: T, env: { PATH: process.env.PATH, HOME: T, BOARD_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: "dk_" + "a".repeat(32), LIBRARY_AUTO_UPDATE: "0", ...env } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
 });
 const start = () => { posts = []; cut = false; hold = null; rids = []; fs.rmSync(`${T}/.nodak`, { recursive: true, force: true }); };
@@ -61,3 +62,25 @@ test("답이 끊긴 사이 같은 제목의 다른 글이 생겼어도, 다시 �
   start(); cut = true; await post(); cut = false; posts.unshift({ slug: "other-abc", title: "제목입니다", category: "업무 자동화", tags: [], status: "published", created_at: new Date().toISOString() });
   const r = await post(); assert.equal(r.code, 0, r.o); assert.match(r.o, /p1-abc/); assert.equal(posts.length, 2);
 });
+
+// 그림 — 대표 그림 c.png · 본문 그림 b.png · 봇용 글 그림 t.png
+const PICS = ["--cover", "c.png", "--bot-file", "bot.md"];
+const withPics = async (f) => {
+  for (const x of ["c", "b", "t"]) fs.writeFileSync(`${T}/${x}.png`, `그림 ${x}`);
+  fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20) + "\n![그림](b.png)"); fs.writeFileSync(`${T}/bot.md`, "봇용 ".repeat(20) + "\n![그림](t.png)");
+  try { await f(); } finally { fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20)); }
+};
+test("답이 끊긴 뒤 그림 내용만 바꾸면 새 번호 — 대표·본문·봇용 그림 모두", () => withPics(async () => {
+  for (const x of ["c", "b", "t"]) {
+    start(); cut = true; await post(undefined, {}, PICS); cut = false; fs.writeFileSync(`${T}/${x}.png`, `고친 그림 ${x}`);
+    const r = await post(undefined, {}, PICS); assert.equal(r.code, 0, r.o); assert.equal(rids.length, 2); assert.notEqual(rids[0], rids[1], `${x}.png`); assert.equal(posts.length, 2);
+  }
+}));
+test("답이 끊긴 뒤 그림이 그대로면 같은 번호 — 파일을 다시 저장해 고친 때만 바뀌어도", () => withPics(async () => {
+  start(); cut = true; await post(undefined, {}, PICS); cut = false; for (const x of ["c", "b", "t"]) fs.writeFileSync(`${T}/${x}.png`, `그림 ${x}`);
+  const r = await post(undefined, {}, PICS); assert.equal(r.code, 0, r.o); assert.equal(rids.length, 2); assert.equal(rids[0], rids[1]); assert.equal(posts.length, 1);
+}));
+test("없는 그림·인터넷 그림은 전과 같은 안내로 멈추고 글을 안 보낸다", () => withPics(async () => {
+  start(); fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20) + "\n![그림](none.png)"); let r = await post(); assert.equal(r.code, 1); assert.match(r.o, /그림 .*none\.png 파일이 없어/);
+  fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20) + "\n![그림](https://example.com/a.png)"); r = await post(); assert.equal(r.code, 1); assert.match(r.o, /인터넷 그림 주소가 있어/); assert.equal(rids.length, 0);
+}));

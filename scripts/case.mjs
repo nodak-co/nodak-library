@@ -102,12 +102,14 @@ function slugOf(v) {
   if (!m || /^--/.test(String(v || ""))) fail("글 주소나 slug를 줘 — 내 글 목록은 `mine`");
   return m[1];
 }
+// 본문에 든 그림 주소·경로 (겹치면 한 번)
+const picsIn = (md) => [...new Set([...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]))];
 // 본문 파일의 ![설명](파일경로) 를 올려서 주소로. 이미 올라간 게시판 주소는 그대로, 다른 인터넷 그림은 거절
 async function withUploads(file, { check = false, keepUrls = false } = {}) {
   if (!existsSync(file)) fail(`${file} 파일이 없어`);
   let md = readFileSync(file, "utf8");
   const base = dirname(resolve(file));
-  const refs = [...new Set([...md.matchAll(/!\[[^\]]*\]\(([^)\s]+)\)/g)].map((m) => m[1]))];
+  const refs = picsIn(md);
   const web = refs.filter((u) => /^https?:\/\//i.test(u) && !(keepUrls && /files\.nodak\.co\.kr\/board\//.test(u)));
   if (web.length) fail(`${basename(file)}에 인터넷 그림 주소가 있어 (${web[0].slice(0, 60)}). 그림은 파일로 받아 ![설명](파일경로) 로 써 줘`);
   const local = refs.filter((u) => !/^https?:\/\//i.test(u)).map((u) => [u, resolve(base, decodeURIComponent(u))]);
@@ -138,6 +140,9 @@ async function whoami() {
 //   파일은 <해시>.<순번>, 답을 받으면 <해시>.<순번>.done 이 하나 더 생긴다(고친 때 = 끝난 때). 열쇠와 글 내용은 안 적는다
 //   이 명령이 시작한 뒤에 끝난 번호는 겹쳐 돈 같은 명령의 것이라 그대로 쓴다. 끝난 파일도 지우지 않는다 — 지우면 순번이 처음으로 돌아가, 다른 쪽이 방금 만든 번호까지 지울 수 있다
 const SENT = join(homedir(), ".nodak", "sent-posts");
+// 그림 파일 내용의 해시 (줄이기 전 원본) — 이름은 그대로 두고 그림만 고친 것도 새 글로 본다. 못 읽는 그림은 null, 안내는 올릴 때 withUploads·upload 가 한다
+function picHash(file) { try { return createHash("sha256").update(readFileSync(file)).digest("hex"); } catch { return null; } }
+const picHashes = (file, md) => picsIn(md).filter((u) => !/^https?:\/\//i.test(u)).map((u) => { try { return picHash(resolve(dirname(resolve(file)), decodeURIComponent(u))); } catch { return null; } });
 async function requestNo(name) {
   const mtime = (f) => statSync(f, { throwIfNoEntry: false })?.mtimeMs;
   mkdirSync(SENT, { recursive: true });
@@ -174,7 +179,9 @@ async function post(argv) {
   let no = null;
   if (!check) {
     const text = (f) => (existsSync(f) ? readFileSync(f, "utf8") : "");
-    const name = createHash("sha256").update(JSON.stringify([API, readKey(), "/api/posts", title, summary, category, tags, nodak, nickname, cover, text(bodyFile), botFile === undefined ? null : text(botFile)])).digest("hex").slice(0, 32);
+    const md = text(bodyFile), botMd = botFile === undefined ? null : text(botFile);
+    const pics = [cover ? picHash(cover) : null, picHashes(bodyFile, md), botMd === null ? null : picHashes(botFile, botMd)];
+    const name = createHash("sha256").update(JSON.stringify([API, readKey(), "/api/posts", title, summary, category, tags, nodak, nickname, cover, md, botMd, pics])).digest("hex").slice(0, 32);
     try { no = await requestNo(name); } catch (e) { fail(`${SENT} 에 요청 번호를 못 적어서 안 올렸어 (${e.code || e.message}). 이 폴더에 쓸 수 있게 하고 다시 해줘`); }
     if (!no.rid) fail(`요청 번호 파일이 깨져 있어서 안 올렸어. mine 으로 이미 올라갔는지 먼저 확인하고, 없으면 이 파일을 지우고 다시 해줘 → ${no.file}`);
   }
