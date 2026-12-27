@@ -184,7 +184,7 @@ async function post(argv) {
   if (check) { console.log(`검사만 했어 — 본문 그림 ${body.pics}장${cover ? " + 대표 그림" : ""}${bot ? " + 봇용" : ""}${nodak ? " + 🌱 노닥력" : ""}. 올리지 않았어`); return; }
   const cover_url = cover ? await upload(resolve(cover)) : undefined;
   const j = await api("/api/posts", { title, ...(summary ? { summary } : {}), category, tags: (tags || "").split(",").map((t) => t.trim()).filter(Boolean), body_md: body.md, cover_url, ...(bot ? { body_bot_md: bot.md } : {}), ...(nodak !== undefined ? { nodak } : {}), ...(nickname ? { nickname } : {}), rid: no.rid }).then((r) => { if (!r.url) throw new Error("답이 깨져서 왔어"); return r; }).catch((e) => {
-    if (!e.status || e.status >= 500 || e.status === 408) fail(`${e.message}\n  올라갔는지 확실하지 않아. 바로 다시 돌리면 두 편이 될 수 있어. 1분 뒤 mine 으로 먼저 확인하고, 없으면 같은 제목으로 다시 돌려줘`);
+    if (!e.status || e.status >= 500 || e.status === 408) fail(`${e.message}\n  올라갔는지 확실하지 않아. 글과 옵션을 고치지 말고 같은 명령을 그대로 다시 돌려줘. 이미 올라갔으면 그 글 주소를 알려 줄게`);
     answered(no.file);
     fail(e.body?.needNick ? "글쓴이 닉네임이 아직 없어. 사람한테 「글에 보일 닉네임(2~16자) 뭘로 할까?」 묻고, 같은 명령에 --nickname \"닉네임\" 을 붙여 다시 올려 줘 (실명 말고)" : e.message);
   });
