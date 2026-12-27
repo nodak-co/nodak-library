@@ -10,7 +10,7 @@ import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const CASE = path.join(process.env.SKILL_DIR || path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."), "scripts/case.mjs");
-let posts = [], cut = false, hold = null, rids = [], ups = 0; // hold = 저장 요청마다 답할 때를 시험이 정한다
+let posts = [], cut = false, hold = null, rids = [], ups = 0, deny = 0; // hold = 저장 요청마다 답할 때를 시험이 정한다
 const srv = http.createServer((q, s) => {
   let b = "";
   q.on("data", (d) => (b += d)).on("end", () => {
@@ -18,6 +18,7 @@ const srv = http.createServer((q, s) => {
     if (q.url === "/api/upload") out = { url: `https://files.nodak.co.kr/board/${++ups}.png` };
     else if (q.method === "POST") {
       const { title, category, rid } = JSON.parse(b); rids.push(rid);
+      if (deny) { s.writeHead(deny, { "content-type": "application/json" }); return s.end(JSON.stringify({ error: "거절" })); }
       const had = rid && posts.find((p) => p.rid === rid), slug = had?.slug || `p${posts.length + 1}-abc`; // 진짜 게시판처럼 같은 번호는 한 편
       if (!had) posts.unshift({ rid, slug, title, category, tags: [], status: "published", created_at: new Date().toISOString() });
       if (cut) return q.socket.destroy();
@@ -35,7 +36,7 @@ const post = (title = "제목입니다", env = {}, more = []) => new Promise((ok
   const c = spawn("node", [CASE, "post", "--title", title, "--summary", "s", "--category", "업무 자동화", "--body-file", "b.md", ...more], { cwd: T, env: { PATH: process.env.PATH, HOME: T, BOARD_API: `http://127.0.0.1:${srv.address().port}`, VILLAGE_KEY: "dk_" + "a".repeat(32), LIBRARY_AUTO_UPDATE: "0", ...env } });
   let o = ""; c.stdout.on("data", (d) => (o += d)); c.stderr.on("data", (d) => (o += d)); c.on("close", (code) => ok({ code, o }));
 });
-const start = () => { posts = []; cut = false; hold = null; rids = []; fs.rmSync(`${T}/.nodak`, { recursive: true, force: true }); };
+const start = () => { posts = []; cut = false; hold = null; rids = []; deny = 0; fs.rmSync(`${T}/.nodak`, { recursive: true, force: true }); };
 
 test("답이 끊긴 뒤 다시 돌리면 글은 하나", async () => { start(); cut = true; await post(); assert.equal(posts.length, 1); cut = false; const r = await post(); assert.equal(r.code, 0, r.o); assert.equal(posts.length, 1); });
 test("제대로 올라간 뒤 같은 제목으로 또 올리면 새 글", async () => { start(); await post(); await post(); assert.equal(posts.length, 2); });
@@ -84,3 +85,7 @@ test("없는 그림·인터넷 그림은 전과 같은 안내로 멈추고 글�
   start(); fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20) + "\n![그림](none.png)"); let r = await post(); assert.equal(r.code, 1); assert.match(r.o, /그림 .*none\.png 파일이 없어/);
   fs.writeFileSync(`${T}/b.md`, "본문 ".repeat(20) + "\n![그림](https://example.com/a.png)"); r = await post(); assert.equal(r.code, 1); assert.match(r.o, /인터넷 그림 주소가 있어/); assert.equal(rids.length, 0);
 }));
+test("답이 끊긴 뒤 다시 돌린 것이 거절돼도(400·403·429) 번호가 남아 글은 하나, 지워진 글(409)이면 다음엔 새 번호", async () => {
+  for (const code of [400, 403, 429]) { start(); cut = true; await post(); cut = false; deny = code; assert.equal((await post()).code, 1); deny = 0; const r = await post(); assert.equal(r.code, 0, r.o); assert.equal(new Set(rids).size, 1, String(code)); assert.equal(posts.length, 1); }
+  start(); cut = true; await post(); cut = false; deny = 409; await post(); deny = 0; await post(); assert.equal(rids[0], rids[1]); assert.notEqual(rids[1], rids[2]);
+});
